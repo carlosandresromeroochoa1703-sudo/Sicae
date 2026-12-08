@@ -37,11 +37,33 @@ BACKUPS_DIR.mkdir(
 # RUTA DE PG_DUMP
 # ============================================================
 
-PG_DUMP = (
-    os.getenv("PG_DUMP_PATH")
-    or shutil.which("pg_dump")
-    or r"C:\Program Files\PostgreSQL\18\bin\pg_dump.exe"
-)
+def _encontrar_pg_dump():
+    """Busca pg_dump configurable, en PATH o en instalaciones Windows comunes."""
+    ruta_configurada = os.getenv("PG_DUMP_PATH")
+    if ruta_configurada:
+        return ruta_configurada
+
+    en_path = shutil.which("pg_dump")
+    if en_path:
+        return en_path
+
+    directorios = [
+        Path(os.getenv("ProgramW6432", r"C:\Program Files")) / "PostgreSQL",
+        Path(os.getenv("ProgramFiles", r"C:\Program Files")) / "PostgreSQL",
+        Path(os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "PostgreSQL",
+    ]
+    encontrados = []
+    for directorio in directorios:
+        if directorio.is_dir():
+            encontrados.extend(directorio.glob("*/bin/pg_dump.exe"))
+
+    if encontrados:
+        return str(max(encontrados, key=lambda ruta: ruta.parent.parent.name))
+
+    return "pg_dump"
+
+
+PG_DUMP = _encontrar_pg_dump()
 
 
 # ============================================================
@@ -161,7 +183,9 @@ def generar_respaldo():
 
             encoding="utf-8",
 
-            errors="replace"
+            errors="replace",
+
+            timeout=300
 
         )
 
@@ -192,7 +216,11 @@ def generar_respaldo():
         # VERIFICAR ARCHIVO
         # ====================================================
 
-        if not ruta_respaldo.exists():
+        if not ruta_respaldo.exists() or ruta_respaldo.stat().st_size == 0:
+
+            if ruta_respaldo.exists():
+
+                ruta_respaldo.unlink()
 
             raise Exception(
 
